@@ -1,0 +1,16 @@
+{
+  // Cloudflare Workers config for the Ordin prototype.
+  // Present for deployment wiring only — do NOT deploy from this scaffold.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ordin",
+  "compatibility_date": "2025-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "main": "src/server.ts",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS"
+  }
+}
