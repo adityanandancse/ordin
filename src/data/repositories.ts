@@ -6,11 +6,14 @@ import type {
   EntityPatch,
   Godown,
   ID,
+  Inward,
+  InwardInput,
+  InwardResult,
   NewEntity,
   Photo,
   RetailOrder,
   Roll,
-  RollStatus,
+  RollMovement,
   Tenant,
   User,
   WholesaleOrder,
@@ -66,27 +69,31 @@ export interface TenantRepository {
 export type UserRepository = WriteRepository<User>
 export type ContactRepository = WriteRepository<Contact>
 export type GodownRepository = WriteRepository<Godown>
-export type ArticleRepository = WriteRepository<Article>
 export type WholesaleOrderRepository = WriteRepository<WholesaleOrder>
 export type RetailOrderRepository = WriteRepository<RetailOrder>
 export type PhotoRepository = WriteRepository<Photo>
 
 /**
- * Rolls are mutated on the warehouse floor via scans, so their write
- * operations are idempotent on a caller-supplied `requestId`.
+ * Articles have a tenant-unique, normalised article number. `create`/`update`
+ * normalise `code` and reject duplicates within the tenant (ValidationError).
+ */
+export type ArticleRepository = WriteRepository<Article>
+
+/**
+ * Rolls carry an append-only movement history. Floor mutations take a
+ * caller-supplied `requestId` and are idempotent (a replay is a no-op).
  */
 export interface RollRepository extends ReadRepository<Roll> {
-  /** Receive a roll into stock. Idempotent on `requestId`. */
-  inward(
-    tenantId: ID,
-    input: NewEntity<Roll>,
-    requestId: string,
-  ): Promise<Roll>
-  /** Change a roll's status via scan. Idempotent on `requestId`. */
-  setStatus(
+  /** Look up a roll by its tenant-scoped roll code (e.g. "R-000001"). */
+  getByCode(tenantId: ID, rollCode: string): Promise<Roll | null>
+  /**
+   * Append a movement (hold/release/cut/transfer) and recompute the roll's
+   * derived quantities and status. Idempotent on `requestId`.
+   */
+  addMovement(
     tenantId: ID,
     id: ID,
-    status: RollStatus,
+    movement: Omit<RollMovement, 'id'>,
     expectedVersion: number,
     requestId: string,
   ): Promise<Roll>
@@ -99,6 +106,19 @@ export interface RollRepository extends ReadRepository<Roll> {
   remove(tenantId: ID, id: ID): Promise<void>
 }
 
+/**
+ * Stock inward: one supplier challan becomes one Inward record plus one Roll
+ * per physical roll, each with a freshly minted roll code. `receive` is
+ * idempotent on `requestId`, so a double submit never duplicates rolls.
+ */
+export interface InwardRepository extends ReadRepository<Inward> {
+  receive(
+    tenantId: ID,
+    input: InwardInput,
+    requestId: string,
+  ): Promise<InwardResult>
+}
+
 /** The full set of repositories the app depends on. */
 export interface Repositories {
   tenants: TenantRepository
@@ -107,6 +127,7 @@ export interface Repositories {
   godowns: GodownRepository
   articles: ArticleRepository
   rolls: RollRepository
+  inwards: InwardRepository
   wholesaleOrders: WholesaleOrderRepository
   retailOrders: RetailOrderRepository
   photos: PhotoRepository

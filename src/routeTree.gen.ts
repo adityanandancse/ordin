@@ -18,7 +18,9 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppRetailBoardRouteImport } from './routes/_app/retail/board'
 import { Route as AppRetailDueRouteImport } from './routes/_app/retail/due'
 import { Route as AppStockIndexRouteImport } from './routes/_app/stock/index'
+import { Route as AppStockArticlesRouteImport } from './routes/_app/stock/articles'
 import { Route as AppStockInwardRouteImport } from './routes/_app/stock/inward'
+import { Route as AppStockScanRouteImport } from './routes/_app/stock/scan'
 import { Route as AppWholesaleApprovalsRouteImport } from './routes/_app/wholesale/approvals'
 import { Route as AppWholesaleChallansRouteImport } from './routes/_app/wholesale/challans'
 import { Route as AppWholesaleCuttingRouteImport } from './routes/_app/wholesale/cutting'
@@ -71,9 +73,19 @@ const AppStockIndexRoute = AppStockIndexRouteImport.update({
   path: '/stock/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppStockArticlesRoute = AppStockArticlesRouteImport.update({
+  id: '/stock/articles',
+  path: '/stock/articles',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppStockInwardRoute = AppStockInwardRouteImport.update({
   id: '/stock/inward',
   path: '/stock/inward',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppStockScanRoute = AppStockScanRouteImport.update({
+  id: '/stock/scan',
+  path: '/stock/scan',
   getParentRoute: () => AppRoute,
 } as any)
 const AppWholesaleApprovalsRoute = AppWholesaleApprovalsRouteImport.update({
@@ -120,7 +132,9 @@ export interface FileRoutesByFullPath {
   '/settings': typeof AppSettingsRoute
   '/retail/board': typeof AppRetailBoardRoute
   '/retail/due': typeof AppRetailDueRoute
+  '/stock/articles': typeof AppStockArticlesRoute
   '/stock/inward': typeof AppStockInwardRoute
+  '/stock/scan': typeof AppStockScanRoute
   '/wholesale/approvals': typeof AppWholesaleApprovalsRoute
   '/wholesale/challans': typeof AppWholesaleChallansRoute
   '/wholesale/cutting': typeof AppWholesaleCuttingRoute
@@ -138,7 +152,9 @@ export interface FileRoutesByTo {
   '/settings': typeof AppSettingsRoute
   '/retail/board': typeof AppRetailBoardRoute
   '/retail/due': typeof AppRetailDueRoute
+  '/stock/articles': typeof AppStockArticlesRoute
   '/stock/inward': typeof AppStockInwardRoute
+  '/stock/scan': typeof AppStockScanRoute
   '/wholesale/approvals': typeof AppWholesaleApprovalsRoute
   '/wholesale/challans': typeof AppWholesaleChallansRoute
   '/wholesale/cutting': typeof AppWholesaleCuttingRoute
@@ -158,7 +174,9 @@ export interface FileRoutesById {
   '/_app/settings': typeof AppSettingsRoute
   '/_app/retail/board': typeof AppRetailBoardRoute
   '/_app/retail/due': typeof AppRetailDueRoute
+  '/_app/stock/articles': typeof AppStockArticlesRoute
   '/_app/stock/inward': typeof AppStockInwardRoute
+  '/_app/stock/scan': typeof AppStockScanRoute
   '/_app/wholesale/approvals': typeof AppWholesaleApprovalsRoute
   '/_app/wholesale/challans': typeof AppWholesaleChallansRoute
   '/_app/wholesale/cutting': typeof AppWholesaleCuttingRoute
@@ -178,7 +196,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/retail/board'
     | '/retail/due'
+    | '/stock/articles'
     | '/stock/inward'
+    | '/stock/scan'
     | '/wholesale/approvals'
     | '/wholesale/challans'
     | '/wholesale/cutting'
@@ -196,7 +216,9 @@ export interface FileRouteTypes {
     | '/settings'
     | '/retail/board'
     | '/retail/due'
+    | '/stock/articles'
     | '/stock/inward'
+    | '/stock/scan'
     | '/wholesale/approvals'
     | '/wholesale/challans'
     | '/wholesale/cutting'
@@ -215,7 +237,9 @@ export interface FileRouteTypes {
     | '/_app/settings'
     | '/_app/retail/board'
     | '/_app/retail/due'
+    | '/_app/stock/articles'
     | '/_app/stock/inward'
+    | '/_app/stock/scan'
     | '/_app/wholesale/approvals'
     | '/_app/wholesale/challans'
     | '/_app/wholesale/cutting'
@@ -297,11 +321,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStockIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/stock/articles': {
+      id: '/_app/stock/articles'
+      path: '/stock/articles'
+      fullPath: '/stock/articles'
+      preLoaderRoute: typeof AppStockArticlesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/stock/inward': {
       id: '/_app/stock/inward'
       path: '/stock/inward'
       fullPath: '/stock/inward'
       preLoaderRoute: typeof AppStockInwardRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/stock/scan': {
+      id: '/_app/stock/scan'
+      path: '/stock/scan'
+      fullPath: '/stock/scan'
+      preLoaderRoute: typeof AppStockScanRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/wholesale/approvals': {
@@ -362,7 +400,9 @@ interface AppRouteChildren {
   AppSettingsRoute: typeof AppSettingsRoute
   AppRetailBoardRoute: typeof AppRetailBoardRoute
   AppRetailDueRoute: typeof AppRetailDueRoute
+  AppStockArticlesRoute: typeof AppStockArticlesRoute
   AppStockInwardRoute: typeof AppStockInwardRoute
+  AppStockScanRoute: typeof AppStockScanRoute
   AppWholesaleApprovalsRoute: typeof AppWholesaleApprovalsRoute
   AppWholesaleChallansRoute: typeof AppWholesaleChallansRoute
   AppWholesaleCuttingRoute: typeof AppWholesaleCuttingRoute
@@ -379,7 +419,9 @@ const AppRouteChildren: AppRouteChildren = {
   AppSettingsRoute: AppSettingsRoute,
   AppRetailBoardRoute: AppRetailBoardRoute,
   AppRetailDueRoute: AppRetailDueRoute,
+  AppStockArticlesRoute: AppStockArticlesRoute,
   AppStockInwardRoute: AppStockInwardRoute,
+  AppStockScanRoute: AppStockScanRoute,
   AppWholesaleApprovalsRoute: AppWholesaleApprovalsRoute,
   AppWholesaleChallansRoute: AppWholesaleChallansRoute,
   AppWholesaleCuttingRoute: AppWholesaleCuttingRoute,

@@ -6,20 +6,25 @@ import type {
   EntityPatch,
   Godown,
   ID,
+  Inward,
+  InwardInput,
+  InwardResult,
   NewEntity,
   Photo,
   RetailOrder,
   Roll,
-  RollStatus,
+  RollMovement,
   Tenant,
   User,
   WholesaleOrder,
 } from '@/domain'
-import { defaultModulesFor } from '@/domain'
+import { defaultModulesFor, summarizeMovements } from '@/domain'
+import { normalizeArticleNo } from '@/lib/article-code'
 import type {
   ArticleRepository,
   ContactRepository,
   GodownRepository,
+  InwardRepository,
   PhotoRepository,
   Repositories,
   RetailOrderRepository,
@@ -29,7 +34,7 @@ import type {
   WholesaleOrderRepository,
   WriteRepository,
 } from '../repositories'
-import { ConflictError, NotFoundError } from '../errors'
+import { ConflictError, NotFoundError, ValidationError } from '../errors'
 import { eventBus } from '../events'
 import type { EventAction, EventEntity } from '../events'
 import type { Database } from './store'
@@ -45,6 +50,13 @@ function genId(prefix: string): string {
 
 function emit(tenantId: ID, entity: EventEntity, id: ID, action: EventAction) {
   eventBus.publish(tenantId, { entity, id, action })
+}
+
+/** Mint the next tenant-scoped sequential roll code (R-000001, R-000002…). */
+function mintRollCode(db: Database, tenantId: ID): string {
+  const next = (db.rollSeq[tenantId] ?? 0) + 1
+  db.rollSeq[tenantId] = next
+  return `R-${String(next).padStart(6, '0')}`
 }
 
 /**
@@ -167,7 +179,94 @@ const tenantRepository: TenantRepository = {
 }
 
 /* ------------------------------------------------------------------ *
- * Rolls (idempotent stock mutations)
+ * Articles (normalised, tenant-unique article number)
+ * ------------------------------------------------------------------ */
+function assertUniqueCode(
+  db: Database,
+  tenantId: ID,
+  code: string,
+  exceptId?: ID,
+) {
+  const clash = db.articles.find(
+    (a) => a.tenantId === tenantId && a.code === code && a.id !== exceptId,
+  )
+  if (clash) {
+    throw new ValidationError(
+      `Article No "${code}" already exists in this tenant.`,
+      'code',
+    )
+  }
+}
+
+const articleRepository: ArticleRepository = {
+  async list(tenantId) {
+    return store.data.articles.filter((a) => a.tenantId === tenantId)
+  },
+  async get(tenantId, id) {
+    return (
+      store.data.articles.find((a) => a.id === id && a.tenantId === tenantId) ??
+      null
+    )
+  },
+  async create(tenantId, input: NewEntity<Article>) {
+    const code = normalizeArticleNo(input.code)
+    const record = store.commit((db) => {
+      assertUniqueCode(db, tenantId, code)
+      const ts = now()
+      const article: Article = {
+        ...input,
+        code,
+        id: genId('article'),
+        tenantId,
+        version: 1,
+        createdAt: ts,
+        updatedAt: ts,
+      }
+      db.articles.push(article)
+      return article
+    })
+    emit(tenantId, 'article', record.id, 'created')
+    return record
+  },
+  async update(tenantId, id, patch: EntityPatch<Article>, expectedVersion) {
+    const nextCode =
+      patch.code !== undefined ? normalizeArticleNo(patch.code) : undefined
+    const record = store.commit((db) => {
+      const idx = db.articles.findIndex(
+        (a) => a.id === id && a.tenantId === tenantId,
+      )
+      if (idx === -1) throw new NotFoundError('article', id)
+      const existing = db.articles[idx]!
+      if (existing.version !== expectedVersion) {
+        throw new ConflictError('article', id, expectedVersion, existing.version)
+      }
+      if (nextCode !== undefined) assertUniqueCode(db, tenantId, nextCode, id)
+      const updated: Article = {
+        ...existing,
+        ...patch,
+        code: nextCode ?? existing.code,
+        version: existing.version + 1,
+        updatedAt: now(),
+      }
+      db.articles[idx] = updated
+      return updated
+    })
+    emit(tenantId, 'article', id, 'updated')
+    return record
+  },
+  async remove(tenantId, id) {
+    store.commit((db) => {
+      const idx = db.articles.findIndex(
+        (a) => a.id === id && a.tenantId === tenantId,
+      )
+      if (idx !== -1) db.articles.splice(idx, 1)
+    })
+    emit(tenantId, 'article', id, 'deleted')
+  },
+}
+
+/* ------------------------------------------------------------------ *
+ * Rolls (append-only movement history)
  * ------------------------------------------------------------------ */
 const rollRepository: RollRepository = {
   async list(tenantId) {
@@ -178,31 +277,16 @@ const rollRepository: RollRepository = {
       store.data.rolls.find((r) => r.id === id && r.tenantId === tenantId) ?? null
     )
   },
-  async inward(tenantId, input: NewEntity<Roll>, requestId) {
-    // Idempotency: a repeated requestId returns the already-created roll.
-    const seenId = store.data.processedRequests[requestId]
-    if (seenId) {
-      const existing = store.data.rolls.find((r) => r.id === seenId)
-      if (existing) return existing
-    }
-    const ts = now()
-    const roll: Roll = {
-      ...input,
-      id: genId('roll'),
-      tenantId,
-      version: 1,
-      createdAt: ts,
-      updatedAt: ts,
-    }
-    store.commit((db) => {
-      db.rolls.push(roll)
-      db.processedRequests[requestId] = roll.id
-    })
-    emit(tenantId, 'roll', roll.id, 'created')
-    return roll
+  async getByCode(tenantId, rollCode) {
+    const code = rollCode.trim().toUpperCase()
+    return (
+      store.data.rolls.find(
+        (r) => r.tenantId === tenantId && r.rollCode.toUpperCase() === code,
+      ) ?? null
+    )
   },
-  async setStatus(tenantId, id, status: RollStatus, expectedVersion, requestId) {
-    // Idempotency: replaying the same scan is a no-op that returns the roll.
+  async addMovement(tenantId, id, movement, expectedVersion, requestId) {
+    // Idempotency: replaying the same movement returns the current roll.
     if (store.data.processedRequests[requestId]) {
       const existing = store.data.rolls.find(
         (r) => r.id === id && r.tenantId === tenantId,
@@ -210,15 +294,25 @@ const rollRepository: RollRepository = {
       if (existing) return existing
     }
     const updated = store.commit((db) => {
-      const idx = db.rolls.findIndex((r) => r.id === id && r.tenantId === tenantId)
+      const idx = db.rolls.findIndex(
+        (r) => r.id === id && r.tenantId === tenantId,
+      )
       if (idx === -1) throw new NotFoundError('roll', id)
       const existing = db.rolls[idx]!
       if (existing.version !== expectedVersion) {
         throw new ConflictError('roll', id, expectedVersion, existing.version)
       }
+      const entry: RollMovement = { ...movement, id: genId('mv') }
+      const movements = [...existing.movements, entry]
+      const derived = summarizeMovements(existing.receivedQty, movements)
       const next: Roll = {
         ...existing,
-        status,
+        movements,
+        ...derived,
+        godownId:
+          entry.type === 'transfer' && entry.toGodownId
+            ? entry.toGodownId
+            : existing.godownId,
         version: existing.version + 1,
         updatedAt: now(),
       }
@@ -259,6 +353,94 @@ const rollRepository: RollRepository = {
 }
 
 /* ------------------------------------------------------------------ *
+ * Inward (batch: one challan -> one Inward + N Rolls, idempotent)
+ * ------------------------------------------------------------------ */
+const inwardRepository: InwardRepository = {
+  async list(tenantId) {
+    return store.data.inwards.filter((i) => i.tenantId === tenantId)
+  },
+  async get(tenantId, id) {
+    return (
+      store.data.inwards.find((i) => i.id === id && i.tenantId === tenantId) ??
+      null
+    )
+  },
+  async receive(tenantId, input: InwardInput, requestId): Promise<InwardResult> {
+    // Idempotency: a repeated requestId returns the already-created inward.
+    const seenId = store.data.processedRequests[requestId]
+    if (seenId) {
+      const existing = store.data.inwards.find(
+        (i) => i.id === seenId && i.tenantId === tenantId,
+      )
+      if (existing) return { inward: existing, rollIds: existing.rollIds }
+    }
+
+    const result = store.commit((db) => {
+      const ts = now()
+      const inwardId = genId('inward')
+      const createdRolls: Roll[] = []
+
+      for (const line of input.lines) {
+        for (const qty of line.rollQtys) {
+          const movements: RollMovement[] = [
+            {
+              id: genId('mv'),
+              type: 'inward',
+              qty,
+              at: input.date,
+              note: input.supplierChallanNo
+                ? `Challan ${input.supplierChallanNo}`
+                : undefined,
+            },
+          ]
+          const derived = summarizeMovements(qty, movements)
+          const roll: Roll = {
+            id: genId('roll'),
+            tenantId,
+            rollCode: mintRollCode(db, tenantId),
+            articleId: line.articleId,
+            godownId: input.godownId,
+            unit: line.unit,
+            receivedQty: qty,
+            ...derived,
+            inwardDate: input.date,
+            inwardId,
+            movements,
+            version: 1,
+            createdAt: ts,
+            updatedAt: ts,
+          }
+          db.rolls.push(roll)
+          createdRolls.push(roll)
+        }
+      }
+
+      const inward: Inward = {
+        id: inwardId,
+        tenantId,
+        supplierId: input.supplierId,
+        supplierChallanNo: input.supplierChallanNo,
+        date: input.date,
+        godownId: input.godownId,
+        lines: input.lines,
+        rollIds: createdRolls.map((r) => r.id),
+        version: 1,
+        createdAt: ts,
+        updatedAt: ts,
+      }
+      db.inwards.push(inward)
+      db.processedRequests[requestId] = inwardId
+      return { inward, rolls: createdRolls }
+    })
+
+    // Publish after the mutation: the inward itself, then each new roll.
+    emit(tenantId, 'inward', result.inward.id, 'created')
+    for (const roll of result.rolls) emit(tenantId, 'roll', roll.id, 'created')
+    return { inward: result.inward, rollIds: result.inward.rollIds }
+  },
+}
+
+/* ------------------------------------------------------------------ *
  * Assembled registry
  * ------------------------------------------------------------------ */
 export const mockRepositories: Repositories = {
@@ -274,12 +456,9 @@ export const mockRepositories: Repositories = {
     'godown',
     (db) => db.godowns,
   ) as GodownRepository,
-  articles: makeWriteRepo<Article>(
-    'article',
-    'article',
-    (db) => db.articles,
-  ) as ArticleRepository,
+  articles: articleRepository,
   rolls: rollRepository,
+  inwards: inwardRepository,
   wholesaleOrders: makeWriteRepo<WholesaleOrder>(
     'wholesaleOrder',
     'wo',

@@ -36,3 +36,22 @@ export class NotFoundError extends Error {
     this.name = 'NotFoundError'
   }
 }
+
+/**
+ * Thrown when input fails a business rule (e.g. a duplicate article number
+ * within a tenant). Screens catch this and show the message inline.
+ */
+export class ValidationError extends Error {
+  /** Optional field the error applies to, for inline form display. */
+  readonly field?: string
+
+  constructor(message: string, field?: string) {
+    super(message)
+    this.name = 'ValidationError'
+    this.field = field
+  }
+}
+
+export function isValidationError(err: unknown): err is ValidationError {
+  return err instanceof ValidationError
+}

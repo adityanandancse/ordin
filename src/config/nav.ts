@@ -7,9 +7,11 @@ import {
   LayoutDashboard,
   LayoutGrid,
   PackagePlus,
+  ScanLine,
   Scissors,
   Settings,
   Store,
+  Tags,
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -50,8 +52,10 @@ export const NAV: NavSection[] = [
     label: 'Stock',
     module: 'stock',
     items: [
-      { to: '/stock', label: 'Stock', icon: Boxes, module: 'stock' },
+      { to: '/stock', label: 'Rolls', icon: Boxes, module: 'stock' },
+      { to: '/stock/articles', label: 'Articles', icon: Tags, module: 'stock' },
       { to: '/stock/inward', label: 'Stock Inward', icon: PackagePlus, module: 'stock' },
+      { to: '/stock/scan', label: 'Scan Roll', icon: ScanLine, module: 'stock' },
     ],
   },
   {

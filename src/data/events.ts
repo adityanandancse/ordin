@@ -8,6 +8,7 @@ export type EventEntity =
   | 'godown'
   | 'article'
   | 'roll'
+  | 'inward'
   | 'wholesaleOrder'
   | 'retailOrder'
   | 'photo'
