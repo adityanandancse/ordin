@@ -10,13 +10,17 @@ import type {
   InwardInput,
   InwardResult,
   NewEntity,
+  OrderActor,
   Photo,
   RetailOrder,
   Roll,
+  RollAllocationInput,
   RollMovement,
+  StockHold,
   Tenant,
   User,
   WholesaleOrder,
+  WholesaleOrderInput,
 } from '@/domain'
 
 /**
@@ -69,7 +73,6 @@ export interface TenantRepository {
 export type UserRepository = WriteRepository<User>
 export type ContactRepository = WriteRepository<Contact>
 export type GodownRepository = WriteRepository<Godown>
-export type WholesaleOrderRepository = WriteRepository<WholesaleOrder>
 export type RetailOrderRepository = WriteRepository<RetailOrder>
 export type PhotoRepository = WriteRepository<Photo>
 
@@ -119,6 +122,95 @@ export interface InwardRepository extends ReadRepository<Inward> {
   ): Promise<InwardResult>
 }
 
+/**
+ * Read-only access to stock holds. Holds are written only as a side effect of
+ * wholesale-order lifecycle operations (submit/approve/reject/cancel), so the
+ * UI never mutates them directly — it just reads them to render reservations.
+ */
+export type StockHoldRepository = ReadRepository<StockHold>
+
+/**
+ * Wholesale orders orchestrate order + holds + roll movements atomically, so
+ * this is a bespoke repository rather than a generic CRUD one.
+ *
+ * Every stock-touching operation (submit/approve/reject/cancel and editing a
+ * submitted order) takes a `requestId` and is idempotent — a replayed
+ * requestId returns the current order without re-applying the change. Every
+ * editable operation takes `expectedVersion` and throws `ConflictError` on a
+ * stale write.
+ */
+export interface WholesaleOrderRepository extends ReadRepository<WholesaleOrder> {
+  /**
+   * Create a new order. When `submit` is true the order is created as
+   * `pending_approval` with one article-level hold per line (idempotent on
+   * `requestId`); otherwise it is a `draft` with no holds.
+   */
+  create(
+    tenantId: ID,
+    input: WholesaleOrderInput,
+    actor: OrderActor,
+    opts: { submit: boolean; requestId?: string },
+  ): Promise<WholesaleOrder>
+  /** Edit a draft's header/lines. No holds are touched. */
+  saveDraft(
+    tenantId: ID,
+    id: ID,
+    input: WholesaleOrderInput,
+    expectedVersion: number,
+    actor: OrderActor,
+  ): Promise<WholesaleOrder>
+  /** Submit a draft: status → pending_approval and create article-level holds. */
+  submit(
+    tenantId: ID,
+    id: ID,
+    expectedVersion: number,
+    actor: OrderActor,
+    requestId: string,
+  ): Promise<WholesaleOrder>
+  /**
+   * Edit a submitted (pending_approval) order and re-sync its holds: existing
+   * open holds are released and fresh ones created to match the new lines.
+   */
+  editPending(
+    tenantId: ID,
+    id: ID,
+    input: WholesaleOrderInput,
+    expectedVersion: number,
+    actor: OrderActor,
+    requestId: string,
+  ): Promise<WholesaleOrder>
+  /**
+   * Approve: pin each line's hold to specific rolls (writing `hold` movements
+   * to those rolls), mark holds allocated and status → approved.
+   */
+  approve(
+    tenantId: ID,
+    id: ID,
+    expectedVersion: number,
+    allocations: RollAllocationInput[],
+    actor: OrderActor,
+    requestId: string,
+  ): Promise<WholesaleOrder>
+  /** Reject a pending order: release its holds, status → rejected. */
+  reject(
+    tenantId: ID,
+    id: ID,
+    expectedVersion: number,
+    reason: string,
+    actor: OrderActor,
+    requestId: string,
+  ): Promise<WholesaleOrder>
+  /** Cancel an order: release all its holds, status → cancelled. */
+  cancel(
+    tenantId: ID,
+    id: ID,
+    expectedVersion: number,
+    reason: string,
+    actor: OrderActor,
+    requestId: string,
+  ): Promise<WholesaleOrder>
+}
+
 /** The full set of repositories the app depends on. */
 export interface Repositories {
   tenants: TenantRepository
@@ -130,5 +222,6 @@ export interface Repositories {
   inwards: InwardRepository
   wholesaleOrders: WholesaleOrderRepository
   retailOrders: RetailOrderRepository
+  stockHolds: StockHoldRepository
   photos: PhotoRepository
 }

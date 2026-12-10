@@ -6,6 +6,7 @@ import type {
   Photo,
   RetailOrder,
   Roll,
+  StockHold,
   Tenant,
   User,
   WholesaleOrder,
@@ -23,15 +24,18 @@ export interface Database {
   inwards: Inward[]
   wholesaleOrders: WholesaleOrder[]
   retailOrders: RetailOrder[]
+  stockHolds: StockHold[]
   photos: Photo[]
   /** requestId -> affected entity id(s), for idempotent stock mutations. */
   processedRequests: Record<string, string>
   /** tenantId -> last roll sequence number used, for roll-code minting. */
   rollSeq: Record<string, number>
+  /** `${tenantId}:${YYYYMMDD}` -> last daily order counter, for SO refs. */
+  orderSeq: Record<string, number>
 }
 
 // Bumped when the seed/database shape changes, so stale localStorage reseeds.
-const STORAGE_KEY = 'ordin:mock-db:v2'
+const STORAGE_KEY = 'ordin:mock-db:v3'
 
 /** Read the database from localStorage, swallowing any access/parse errors. */
 function loadFromStorage(): Database | null {

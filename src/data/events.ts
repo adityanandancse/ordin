@@ -11,6 +11,7 @@ export type EventEntity =
   | 'inward'
   | 'wholesaleOrder'
   | 'retailOrder'
+  | 'stockHold'
   | 'photo'
 
 export type EventAction = 'created' | 'updated' | 'deleted'

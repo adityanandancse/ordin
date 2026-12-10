@@ -2,18 +2,23 @@ import type {
   Article,
   ArticleUnit,
   Contact,
+  ContactKind,
   Godown,
+  HoldAllocation,
   Inward,
   InwardLine,
+  OrderEvent,
   Photo,
   RetailOrder,
   Roll,
   RollMovement,
+  StockHold,
   Tenant,
   User,
   WholesaleOrder,
+  WholesaleOrderLine,
 } from '@/domain'
-import { summarizeMovements } from '@/domain'
+import { rollAvailable, summarizeMovements } from '@/domain'
 import type { Database } from './mock/store'
 
 /**
@@ -35,12 +40,161 @@ function addDays(iso: string, days: number): string {
   return d.toISOString()
 }
 
+/** YYYYMMDD (UTC) of an ISO timestamp — matches the repo's ref minting. */
+function yyyymmdd(iso: string): string {
+  const d = new Date(iso)
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}${m}${day}`
+}
+
 /* ------------------------------------------------------------------ *
  * Tenant ids
  * ------------------------------------------------------------------ */
 const T_WHOLESALE = 'tenant-wholesale-co'
 const T_RETAIL = 'tenant-boutique'
 const T_BOTH = 'tenant-both-ltd'
+
+/* ------------------------------------------------------------------ *
+ * Contacts (customers / suppliers / both)
+ * ------------------------------------------------------------------ */
+const STATE_GST: Record<string, string> = {
+  Gujarat: '24',
+  Maharashtra: '27',
+  'Madhya Pradesh': '23',
+  Rajasthan: '08',
+  'West Bengal': '19',
+  Telangana: '36',
+  Karnataka: '29',
+  'Tamil Nadu': '33',
+  Delhi: '07',
+  'Uttar Pradesh': '09',
+}
+
+/** A deterministic, well-formed (15-char) demo GSTIN. */
+function gstinFor(state: string, i: number): string {
+  const sc = STATE_GST[state] ?? '24'
+  const letters = ['ABCDE', 'FGHIJ', 'KLMNO', 'PQRST', 'UVWXY', 'BCDEF', 'GHIJK'][i % 7]!
+  const num = String(1000 + ((i * 137) % 9000))
+  const check = 'ABCDEFGHJKLMNPQRSTUVWXYZ0123456789'[(i * 7) % 34]!
+  return `${sc}${letters}${num}F1Z${check}`
+}
+
+/** A deterministic demo phone number. */
+function phoneFor(i: number): string {
+  const n = 9820000000 + i * 101011
+  return `+91 ${String(n).slice(0, 5)} ${String(n).slice(5)}`
+}
+
+function emailFor(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '.')
+    .replace(/^\.+|\.+$/g, '')
+  return `${slug}@example.com`
+}
+
+interface ContactEntry {
+  name: string
+  city: string
+  state: string
+  creditDays?: number
+  balance?: number
+  withGstin?: boolean
+}
+
+function makeContacts(
+  tenantId: string,
+  prefix: string,
+  kind: ContactKind,
+  entries: ContactEntry[],
+  startIndex: number,
+): Contact[] {
+  return entries.map((e, li) => {
+    const i = startIndex + li
+    const contact: Contact = {
+      ...aud(tenantId, `${prefix}-${li + 1}`),
+      name: e.name,
+      kind,
+      phone: phoneFor(i),
+      email: emailFor(e.name),
+      city: e.city,
+      state: e.state,
+    }
+    if (e.withGstin !== false) contact.gstin = gstinFor(e.state, i)
+    if (e.creditDays != null) contact.creditDays = e.creditDays
+    if (e.balance != null) contact.balance = e.balance
+    return contact
+  })
+}
+
+// Demo Wholesale Co — Surat synthetics house.
+const WC_CUSTOMERS: ContactEntry[] = [
+  { name: 'Gokul Textiles', city: 'Rajkot', state: 'Gujarat', creditDays: 30, balance: 125000 },
+  { name: 'Shree Balaji Fabrics', city: 'Indore', state: 'Madhya Pradesh', creditDays: 45, balance: 0 },
+  { name: 'Maa Ambe Trading', city: 'Surat', state: 'Gujarat', creditDays: 30, balance: 48200 },
+  { name: 'Navkar Sarees', city: 'Ahmedabad', state: 'Gujarat', creditDays: 30, balance: 15600 },
+  { name: 'Riya Fashion Hub', city: 'Mumbai', state: 'Maharashtra', creditDays: 60, balance: 203400 },
+  { name: 'Shiv Shakti Textiles', city: 'Jaipur', state: 'Rajasthan', creditDays: 30, balance: 0 },
+  { name: 'Krishna Vastralaya', city: 'Nagpur', state: 'Maharashtra', creditDays: 21, balance: 67800 },
+  { name: 'Mahavir Fabrics', city: 'Bhopal', state: 'Madhya Pradesh', creditDays: 30, balance: 12000 },
+  { name: 'Anand Sarees', city: 'Vadodara', state: 'Gujarat', creditDays: 15, balance: 0 },
+  { name: 'Deep Creation', city: 'Kolkata', state: 'West Bengal', creditDays: 45, balance: 98000 },
+  { name: 'Sanghvi Textiles', city: 'Pune', state: 'Maharashtra', creditDays: 30, balance: 34500 },
+  { name: 'Laxmi Fashion', city: 'Hyderabad', state: 'Telangana', creditDays: 30, balance: 0 },
+]
+const WC_SUPPLIERS: ContactEntry[] = [
+  { name: 'Vraj Spinning Mills', city: 'Surat', state: 'Gujarat' },
+  { name: 'Riddhi Siddhi Mills', city: 'Surat', state: 'Gujarat' },
+  { name: 'Laxmi Synthetics', city: 'Bhilwara', state: 'Rajasthan' },
+  { name: 'Surya Mills', city: 'Surat', state: 'Gujarat' },
+  { name: 'Krishna Synthetics', city: 'Surat', state: 'Gujarat' },
+]
+
+// Demo Boutique — Mumbai tailoring house. Customers are individuals.
+const BO_CUSTOMERS: ContactEntry[] = [
+  { name: 'Priya Deshmukh', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Sneha Iyer', city: 'Thane', state: 'Maharashtra', withGstin: false },
+  { name: 'Rohan Kapoor', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Ayesha Shaikh', city: 'Navi Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Meghna Patil', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Kavita Rane', city: 'Thane', state: 'Maharashtra', withGstin: false },
+  { name: 'Nisha Fernandes', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Rekha Menon', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Farah Khan', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+  { name: 'Sunita Joshi', city: 'Kalyan', state: 'Maharashtra', withGstin: false },
+  { name: 'Divya Nair', city: 'Mumbai', state: 'Maharashtra', withGstin: false },
+]
+const BO_SUPPLIERS: ContactEntry[] = [
+  { name: 'Mumbai Fabric Mart', city: 'Mumbai', state: 'Maharashtra' },
+  { name: 'Dadar Dress Material', city: 'Mumbai', state: 'Maharashtra' },
+  { name: 'Reliable Trims & Linings', city: 'Mumbai', state: 'Maharashtra' },
+  { name: 'Shalimar Buttons', city: 'Mumbai', state: 'Maharashtra' },
+]
+
+// Demo Both Ltd — Ahmedabad handloom house, mixed book.
+const BL_CUSTOMERS: ContactEntry[] = [
+  { name: 'Navrang Saree Centre', city: 'Ahmedabad', state: 'Gujarat', creditDays: 30, balance: 76500 },
+  { name: 'Anjali Trivedi', city: 'Ahmedabad', state: 'Gujarat', creditDays: 0, balance: 0, withGstin: false },
+  { name: 'Rangoli Textiles', city: 'Surat', state: 'Gujarat', creditDays: 30, balance: 41200 },
+  { name: 'Silk Route Emporium', city: 'Jaipur', state: 'Rajasthan', creditDays: 45, balance: 0 },
+  { name: 'Handloom House', city: 'Bengaluru', state: 'Karnataka', creditDays: 30, balance: 118900 },
+  { name: 'Tridev Vastralaya', city: 'Vadodara', state: 'Gujarat', creditDays: 21, balance: 9800 },
+  { name: 'Chennai Silks Corner', city: 'Chennai', state: 'Tamil Nadu', creditDays: 30, balance: 0 },
+  { name: 'Maharani Boutique', city: 'Ahmedabad', state: 'Gujarat', creditDays: 15, balance: 23400 },
+  { name: 'Pushpanjali Sarees', city: 'Rajkot', state: 'Gujarat', creditDays: 30, balance: 0 },
+  { name: 'Ethnic Threads', city: 'Pune', state: 'Maharashtra', creditDays: 45, balance: 55000 },
+  { name: 'Riya Mehta', city: 'Ahmedabad', state: 'Gujarat', creditDays: 0, balance: 0, withGstin: false },
+  { name: 'Sabrang Fashion', city: 'Delhi', state: 'Delhi', creditDays: 30, balance: 0 },
+]
+const BL_SUPPLIERS: ContactEntry[] = [
+  { name: 'Deccan Handlooms', city: 'Solapur', state: 'Maharashtra' },
+  { name: 'Surana Textiles', city: 'Ahmedabad', state: 'Gujarat' },
+  { name: 'Narmada Handloom', city: 'Maheshwar', state: 'Madhya Pradesh' },
+  { name: 'Heritage Looms', city: 'Varanasi', state: 'Uttar Pradesh' },
+  { name: 'Rann Crafts', city: 'Bhuj', state: 'Gujarat' },
+]
 
 /* ------------------------------------------------------------------ *
  * Article helper + catalogues
@@ -190,7 +344,7 @@ function buildStockFor(opts: {
           movements.push({ id: nextMvId(), type: 'cut', qty: Math.round(qty * 0.35), at: addDays(date, 4), note: 'Partial cut' })
         }
         if (globalRoll % 4 === 0) {
-          movements.push({ id: nextMvId(), type: 'hold', qty: Math.min(20, Math.max(1, Math.round(qty * 0.2))), at: addDays(date, 2), note: 'Reserved for party' })
+          movements.push({ id: nextMvId(), type: 'hold', qty: Math.min(20, Math.max(1, Math.round(qty * 0.2))), at: addDays(date, 2), note: 'Reserved for customer' })
         }
 
         const derived = summarizeMovements(qty, movements)
@@ -241,6 +395,169 @@ function buildStockFor(opts: {
   return { rolls, inwards, lastSeq: seq }
 }
 
+/* ------------------------------------------------------------------ *
+ * Wholesale order + hold generation
+ * ------------------------------------------------------------------ */
+interface OrderLineSpec {
+  articleId: string
+  qty: number
+  rate: number
+  disc?: number
+  remarks?: string
+}
+interface OrderSpec {
+  id: string
+  customerId: string
+  godownId: string
+  status: 'draft' | 'pending_approval' | 'approved'
+  date: string
+  remarks?: string
+  lines: OrderLineSpec[]
+}
+
+interface OrdersResult {
+  orders: WholesaleOrder[]
+  holds: StockHold[]
+  orderSeq: Record<string, number>
+}
+
+function buildOrdersFor(opts: {
+  tenantId: string
+  idPrefix: string
+  salesman: { id: string; name: string }
+  owner: { id: string; name: string }
+  rolls: Roll[]
+  specs: OrderSpec[]
+}): OrdersResult {
+  const { tenantId, idPrefix, salesman, owner, rolls, specs } = opts
+  const orders: WholesaleOrder[] = []
+  const holds: StockHold[] = []
+  const orderSeq: Record<string, number> = {}
+  let mvCount = 0
+  let holdCount = 0
+  let evCount = 0
+  const nextMvId = () => `mv-${idPrefix}-ord-${(mvCount += 1)}`
+  const nextHoldId = () => `hold-${idPrefix}-${(holdCount += 1)}`
+  const nextEvId = () => `ev-${idPrefix}-${(evCount += 1)}`
+
+  const mintRef = (date: string): string => {
+    const dp = yyyymmdd(date)
+    const key = `${tenantId}:${dp}`
+    const n = (orderSeq[key] ?? 0) + 1
+    orderSeq[key] = n
+    return `SO${dp}${String(n).padStart(3, '0')}`
+  }
+
+  /** Oldest-inward-first roll allocation, mutating chosen rolls in place. */
+  const allocate = (
+    articleId: string,
+    godownId: string,
+    qty: number,
+    date: string,
+    ref: string,
+  ): HoldAllocation[] => {
+    const candidates = rolls
+      .filter((r) => r.articleId === articleId && r.godownId === godownId && rollAvailable(r) > 0)
+      .sort((x, y) => x.inwardDate.localeCompare(y.inwardDate) || x.rollCode.localeCompare(y.rollCode))
+    const allocations: HoldAllocation[] = []
+    let remaining = qty
+    for (const roll of candidates) {
+      if (remaining <= 0) break
+      const take = Math.min(remaining, rollAvailable(roll))
+      if (take <= 0) continue
+      roll.movements.push({ id: nextMvId(), type: 'hold', qty: take, at: date, note: `Allocated to ${ref}` })
+      const derived = summarizeMovements(roll.receivedQty, roll.movements)
+      roll.remainingQty = derived.remainingQty
+      roll.heldQty = derived.heldQty
+      roll.status = derived.status
+      allocations.push({ rollId: roll.id, qty: take })
+      remaining -= take
+    }
+    return allocations
+  }
+
+  for (const spec of specs) {
+    const ref = mintRef(spec.date)
+    const lines: WholesaleOrderLine[] = spec.lines.map((l, i) => ({
+      id: `${spec.id}-l${i + 1}`,
+      sNo: i + 1,
+      articleId: l.articleId,
+      qty: l.qty,
+      unit: 'm',
+      rate: l.rate,
+      discountPercent: l.disc ?? 0,
+      remarks: l.remarks,
+    }))
+
+    const timeline: OrderEvent[] = [
+      { id: nextEvId(), type: 'created', at: spec.date, byUserId: salesman.id, byName: salesman.name },
+    ]
+    if (spec.status !== 'draft') {
+      timeline.push({ id: nextEvId(), type: 'submitted', at: addDays(spec.date, 0), byUserId: salesman.id, byName: salesman.name })
+    }
+    if (spec.status === 'approved') {
+      timeline.push({ id: nextEvId(), type: 'approved', at: addDays(spec.date, 1), byUserId: owner.id, byName: owner.name })
+    }
+
+    const order: WholesaleOrder = {
+      ...aud(tenantId, spec.id),
+      createdAt: spec.date,
+      updatedAt: spec.date,
+      ref,
+      customerId: spec.customerId,
+      orderDate: spec.date,
+      godownId: spec.godownId,
+      salesmanId: salesman.id,
+      salesmanName: salesman.name,
+      remarks: spec.remarks,
+      status: spec.status,
+      lines,
+      timeline,
+    }
+    orders.push(order)
+
+    if (spec.status === 'pending_approval') {
+      for (const line of lines) {
+        holds.push({
+          ...aud(tenantId, nextHoldId()),
+          createdAt: spec.date,
+          updatedAt: spec.date,
+          orderId: order.id,
+          orderRef: ref,
+          lineId: line.id,
+          articleId: line.articleId,
+          godownId: spec.godownId,
+          qty: line.qty,
+          status: 'open',
+          allocations: [],
+        })
+      }
+    } else if (spec.status === 'approved') {
+      for (const line of lines) {
+        const allocations = allocate(line.articleId, spec.godownId, line.qty, addDays(spec.date, 1), ref)
+        holds.push({
+          ...aud(tenantId, nextHoldId()),
+          createdAt: spec.date,
+          updatedAt: addDays(spec.date, 1),
+          orderId: order.id,
+          orderRef: ref,
+          lineId: line.id,
+          articleId: line.articleId,
+          godownId: spec.godownId,
+          qty: line.qty,
+          status: 'allocated',
+          allocations,
+        })
+      }
+    }
+  }
+
+  return { orders, holds, orderSeq }
+}
+
+/* ------------------------------------------------------------------ *
+ * Assembly
+ * ------------------------------------------------------------------ */
 export function buildSeed(): Database {
   const tenants: Tenant[] = [
     {
@@ -249,7 +566,10 @@ export function buildSeed(): Database {
       businessType: 'wholesale',
       modules: ['core', 'stock', 'wholesale'],
       city: 'Surat',
-      settings: { stock: { companyShortName: 'DWC', labelWidthMm: 50, labelHeightMm: 25 } },
+      settings: {
+        stock: { companyShortName: 'DWC', labelWidthMm: 50, labelHeightMm: 25 },
+        wholesale: { maxDiscountPercent: 10 },
+      },
     },
     {
       ...aud(T_RETAIL, T_RETAIL),
@@ -264,7 +584,10 @@ export function buildSeed(): Database {
       businessType: 'both',
       modules: ['core', 'stock', 'wholesale', 'retail'],
       city: 'Ahmedabad',
-      settings: { stock: { companyShortName: 'DBL', labelWidthMm: 50, labelHeightMm: 25 } },
+      settings: {
+        stock: { companyShortName: 'DBL', labelWidthMm: 50, labelHeightMm: 25 },
+        wholesale: { maxDiscountPercent: 10 },
+      },
     },
   ]
 
@@ -291,23 +614,12 @@ export function buildSeed(): Database {
   ]
 
   const contacts: Contact[] = [
-    // Demo Wholesale Co — parties / suppliers / agent
-    { ...aud(T_WHOLESALE, 'c-wc-1'), name: 'Gokul Textiles', kind: 'party', phone: '+91 98250 11223', city: 'Rajkot', state: 'Gujarat', gstin: '24AABCG1234K1Z5', balance: 125000 },
-    { ...aud(T_WHOLESALE, 'c-wc-2'), name: 'Shree Balaji Fabrics', kind: 'party', phone: '+91 99099 44556', city: 'Indore', state: 'Madhya Pradesh', gstin: '23AADCS7788L1Z2', balance: 0 },
-    { ...aud(T_WHOLESALE, 'c-wc-3'), name: 'Maa Ambe Trading', kind: 'party', phone: '+91 97250 77889', city: 'Surat', state: 'Gujarat', balance: 48200 },
-    { ...aud(T_WHOLESALE, 'c-wc-4'), name: 'Vraj Spinning Mills', kind: 'supplier', phone: '+91 94260 33110', city: 'Surat', state: 'Gujarat', gstin: '24AAFCV2211P1Z9' },
-    { ...aud(T_WHOLESALE, 'c-wc-5'), name: 'Kiran Commission Agency', kind: 'agent', phone: '+91 90990 10101', city: 'Rajkot' },
-    { ...aud(T_WHOLESALE, 'c-wc-6'), name: 'Riddhi Siddhi Mills', kind: 'supplier', phone: '+91 95120 44220', city: 'Surat', state: 'Gujarat', gstin: '24AAGCR5566Q1Z4' },
-    { ...aud(T_WHOLESALE, 'c-wc-7'), name: 'Laxmi Synthetics', kind: 'supplier', phone: '+91 93270 88112', city: 'Bhilwara', state: 'Rajasthan', gstin: '08AAHCL9090R1Z1' },
-    // Demo Boutique — customers
-    { ...aud(T_RETAIL, 'c-bo-1'), name: 'Priya Deshmukh', kind: 'customer', phone: '+91 98200 55667', city: 'Mumbai' },
-    { ...aud(T_RETAIL, 'c-bo-2'), name: 'Sneha Iyer', kind: 'customer', phone: '+91 99300 22115', city: 'Thane' },
-    { ...aud(T_RETAIL, 'c-bo-3'), name: 'Rohan Kapoor', kind: 'customer', phone: '+91 98191 00443', city: 'Mumbai' },
-    // Demo Both Ltd — mixed book
-    { ...aud(T_BOTH, 'c-bl-1'), name: 'Navrang Saree Centre', kind: 'party', phone: '+91 79400 12345', city: 'Ahmedabad', state: 'Gujarat', gstin: '24AAACN9988M1Z7', balance: 76500 },
-    { ...aud(T_BOTH, 'c-bl-2'), name: 'Anjali Trivedi', kind: 'customer', phone: '+91 98980 66778', city: 'Ahmedabad' },
-    { ...aud(T_BOTH, 'c-bl-3'), name: 'Deccan Handlooms', kind: 'supplier', phone: '+91 94220 88990', city: 'Solapur', state: 'Maharashtra', gstin: '27AAECD3344N1Z8' },
-    { ...aud(T_BOTH, 'c-bl-4'), name: 'Surana Textiles', kind: 'supplier', phone: '+91 99790 55443', city: 'Ahmedabad', state: 'Gujarat', gstin: '24AAJCS7788T1Z3' },
+    ...makeContacts(T_WHOLESALE, 'c-wc-cust', 'customer', WC_CUSTOMERS, 0),
+    ...makeContacts(T_WHOLESALE, 'c-wc-sup', 'supplier', WC_SUPPLIERS, 20),
+    ...makeContacts(T_RETAIL, 'c-bo-cust', 'customer', BO_CUSTOMERS, 40),
+    ...makeContacts(T_RETAIL, 'c-bo-sup', 'supplier', BO_SUPPLIERS, 60),
+    ...makeContacts(T_BOTH, 'c-bl-cust', 'customer', BL_CUSTOMERS, 80),
+    ...makeContacts(T_BOTH, 'c-bl-sup', 'supplier', BL_SUPPLIERS, 100),
   ]
 
   const godowns: Godown[] = [
@@ -325,56 +637,96 @@ export function buildSeed(): Database {
     tenantId: T_WHOLESALE,
     idPrefix: 'wc',
     godownIds: ['g-wc-1', 'g-wc-2'],
-    supplierIds: ['c-wc-4', 'c-wc-6', 'c-wc-7'],
+    supplierIds: ['c-wc-sup-1', 'c-wc-sup-2', 'c-wc-sup-3'],
     articles: wcArticles,
   })
   const blStock = buildStockFor({
     tenantId: T_BOTH,
     idPrefix: 'bl',
     godownIds: ['g-bl-1', 'g-bl-2'],
-    supplierIds: ['c-bl-3', 'c-bl-4'],
+    supplierIds: ['c-bl-sup-1', 'c-bl-sup-2'],
     articles: blArticles,
   })
 
   const rolls: Roll[] = [...wcStock.rolls, ...blStock.rolls]
   const inwards: Inward[] = [...wcStock.inwards, ...blStock.inwards]
 
-  const wholesaleOrders: WholesaleOrder[] = [
-    {
-      ...aud(T_WHOLESALE, 'wo-wc-1'),
-      number: 'WO-1042',
-      partyId: 'c-wc-1',
-      status: 'pending_approval',
-      bookedBy: 'Imran Shaikh',
-      lines: [
-        { id: 'wol-1', articleId: 'a-wc-1', meters: 300, ratePerMeter: 85 },
-        { id: 'wol-2', articleId: 'a-wc-3', meters: 150, ratePerMeter: 110 },
-      ],
-      notes: 'Diwali restock — deliver before 20th.',
-    },
-    {
-      ...aud(T_WHOLESALE, 'wo-wc-2'),
-      number: 'WO-1043',
-      partyId: 'c-wc-2',
-      status: 'approved',
-      bookedBy: 'Imran Shaikh',
-      lines: [{ id: 'wol-3', articleId: 'a-wc-2', meters: 500, ratePerMeter: 62 }],
-    },
-    {
-      ...aud(T_BOTH, 'wo-bl-1'),
-      number: 'WO-2201',
-      partyId: 'c-bl-1',
-      status: 'cutting',
-      bookedBy: 'Arjun Verma',
-      lines: [{ id: 'wol-4', articleId: 'a-bl-1', meters: 200, ratePerMeter: 240 }],
-    },
-  ]
+  // Wholesale orders — built against the (mutable) roll fleet so that
+  // approved orders' roll allocations are reflected in roll held quantities.
+  const wcOrders = buildOrdersFor({
+    tenantId: T_WHOLESALE,
+    idPrefix: 'wc',
+    salesman: { id: 'u-wc-sales', name: 'Imran Shaikh' },
+    owner: { id: 'u-wc-owner', name: 'Rajesh Mehta' },
+    rolls: wcStock.rolls,
+    specs: [
+      {
+        id: 'wo-wc-1', customerId: 'c-wc-cust-1', godownId: 'g-wc-1', status: 'draft', date: '2026-12-08T06:30:00.000Z',
+        remarks: 'Diwali restock — confirm shades before cutting.',
+        lines: [
+          { articleId: 'a-wc-1', qty: 200, rate: 85, disc: 5 },
+          { articleId: 'a-wc-2', qty: 100, rate: 62 },
+        ],
+      },
+      {
+        id: 'wo-wc-2', customerId: 'c-wc-cust-4', godownId: 'g-wc-2', status: 'draft', date: '2026-12-08T07:15:00.000Z',
+        lines: [{ articleId: 'a-wc-5', qty: 150, rate: 69 }],
+      },
+      {
+        id: 'wo-wc-3', customerId: 'c-wc-cust-2', godownId: 'g-wc-1', status: 'pending_approval', date: '2026-12-09T05:10:00.000Z',
+        remarks: 'Needs owner sign-off on the extra discount.',
+        lines: [
+          { articleId: 'a-wc-3', qty: 120, rate: 110, disc: 8 },
+          { articleId: 'a-wc-9', qty: 80, rate: 74, disc: 14 },
+        ],
+      },
+      {
+        id: 'wo-wc-4', customerId: 'c-wc-cust-5', godownId: 'g-wc-2', status: 'pending_approval', date: '2026-12-09T06:00:00.000Z',
+        lines: [{ articleId: 'a-wc-6', qty: 90, rate: 95 }],
+      },
+      {
+        id: 'wo-wc-5', customerId: 'c-wc-cust-7', godownId: 'g-wc-1', status: 'pending_approval', date: '2026-12-09T08:40:00.000Z',
+        remarks: 'Large order — check stock before approving.',
+        lines: [{ articleId: 'a-wc-8', qty: 2000, rate: 88 }],
+      },
+      {
+        id: 'wo-wc-6', customerId: 'c-wc-cust-3', godownId: 'g-wc-1', status: 'approved', date: '2026-12-07T05:30:00.000Z',
+        lines: [{ articleId: 'a-wc-2', qty: 120, rate: 62 }],
+      },
+    ],
+  })
+
+  const blOrders = buildOrdersFor({
+    tenantId: T_BOTH,
+    idPrefix: 'bl',
+    salesman: { id: 'u-bl-sales', name: 'Arjun Verma' },
+    owner: { id: 'u-bl-owner', name: 'Kiran Shah' },
+    rolls: blStock.rolls,
+    specs: [
+      {
+        id: 'wo-bl-1', customerId: 'c-bl-cust-1', godownId: 'g-bl-1', status: 'draft', date: '2026-12-08T04:30:00.000Z',
+        lines: [{ articleId: 'a-bl-2', qty: 100, rate: 150 }],
+      },
+      {
+        id: 'wo-bl-2', customerId: 'c-bl-cust-3', godownId: 'g-bl-1', status: 'pending_approval', date: '2026-12-09T04:45:00.000Z',
+        lines: [{ articleId: 'a-bl-1', qty: 80, rate: 240, disc: 6 }],
+      },
+      {
+        id: 'wo-bl-3', customerId: 'c-bl-cust-5', godownId: 'g-bl-1', status: 'approved', date: '2026-12-07T04:20:00.000Z',
+        lines: [{ articleId: 'a-bl-3', qty: 60, rate: 135 }],
+      },
+    ],
+  })
+
+  const wholesaleOrders: WholesaleOrder[] = [...wcOrders.orders, ...blOrders.orders]
+  const stockHolds: StockHold[] = [...wcOrders.holds, ...blOrders.holds]
+  const orderSeq: Record<string, number> = { ...wcOrders.orderSeq, ...blOrders.orderSeq }
 
   const retailOrders: RetailOrder[] = [
     {
       ...aud(T_RETAIL, 'ro-bo-1'),
       number: 'RO-501',
-      customerId: 'c-bo-1',
+      customerId: 'c-bo-cust-1',
       status: 'stitching',
       dueDate: '2026-12-14',
       advancePaid: 1500,
@@ -392,7 +744,7 @@ export function buildSeed(): Database {
     {
       ...aud(T_RETAIL, 'ro-bo-2'),
       number: 'RO-502',
-      customerId: 'c-bo-2',
+      customerId: 'c-bo-cust-2',
       status: 'booked',
       dueDate: '2026-12-20',
       advancePaid: 500,
@@ -409,7 +761,7 @@ export function buildSeed(): Database {
     {
       ...aud(T_BOTH, 'ro-bl-1'),
       number: 'RO-3301',
-      customerId: 'c-bl-2',
+      customerId: 'c-bl-cust-2',
       status: 'ready',
       dueDate: '2026-12-10',
       advancePaid: 2000,
@@ -453,11 +805,13 @@ export function buildSeed(): Database {
     inwards,
     wholesaleOrders,
     retailOrders,
+    stockHolds,
     photos,
     processedRequests: {},
     rollSeq: {
       [T_WHOLESALE]: wcStock.lastSeq,
       [T_BOTH]: blStock.lastSeq,
     },
+    orderSeq,
   }
 }

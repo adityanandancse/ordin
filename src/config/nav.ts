@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { Module } from '@/domain'
+import type { Module, Role } from '@/domain'
 
 /**
  * Nav/route registry. Each entry declares the `module` it requires. The
@@ -27,6 +27,8 @@ export interface NavItem {
   label: string
   icon: LucideIcon
   module: Module
+  /** When set, only these roles see the item (otherwise all roles do). */
+  roles?: Role[]
 }
 
 export interface NavSection {
@@ -64,7 +66,13 @@ export const NAV: NavSection[] = [
     module: 'wholesale',
     items: [
       { to: '/wholesale/orders', label: 'Orders', icon: ClipboardList, module: 'wholesale' },
-      { to: '/wholesale/approvals', label: 'Approvals', icon: CheckCheck, module: 'wholesale' },
+      {
+        to: '/wholesale/approvals',
+        label: 'Approvals',
+        icon: CheckCheck,
+        module: 'wholesale',
+        roles: ['owner', 'manager'],
+      },
       { to: '/wholesale/cutting', label: 'Cutting', icon: Scissors, module: 'wholesale' },
       { to: '/wholesale/challans', label: 'Challans', icon: FileText, module: 'wholesale' },
     ],

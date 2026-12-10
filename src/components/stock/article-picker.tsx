@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
 import { ChevronsUpDown, Plus, Search } from 'lucide-react'
 import type { Article } from '@/domain'
 import { ARTICLE_UNIT_SYMBOL } from '@/domain'
@@ -7,7 +8,11 @@ import { baseInput } from '@/components/ui/input'
 
 /**
  * A searchable single-article picker usable with mouse, touch and keyboard.
- * Opens a filterable list; the first row is always "+ New article".
+ * Opens a filterable list; the first row is "+ New article" unless
+ * `onCreateNew` is omitted.
+ *
+ * `metaFor` lets callers show per-row trailing text (e.g. available stock in a
+ * chosen godown) in place of the default unit symbol.
  */
 export function ArticlePicker({
   articles,
@@ -15,12 +20,18 @@ export function ArticlePicker({
   onChange,
   onCreateNew,
   id,
+  disabled,
+  placeholder = 'Select article…',
+  metaFor,
 }: {
   articles: Article[]
   value?: string
   onChange: (article: Article) => void
-  onCreateNew: () => void
+  onCreateNew?: () => void
   id?: string
+  disabled?: boolean
+  placeholder?: string
+  metaFor?: (article: Article) => ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -41,14 +52,15 @@ export function ArticlePicker({
       <button
         type="button"
         id={id}
+        disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         className={cn(
           baseInput,
-          'flex items-center justify-between gap-2 text-left',
+          'flex items-center justify-between gap-2 text-left disabled:cursor-not-allowed disabled:opacity-50',
         )}
       >
         <span className={cn('truncate', !selected && 'text-muted-foreground')}>
-          {selected ? `${selected.code} · ${selected.name}` : 'Select article…'}
+          {selected ? `${selected.code} · ${selected.name}` : placeholder}
         </span>
         <ChevronsUpDown className="size-4 shrink-0 opacity-60" />
       </button>
@@ -73,19 +85,21 @@ export function ArticlePicker({
               />
             </div>
             <ul className="max-h-60 overflow-y-auto p-1">
-              <li>
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-primary hover:bg-accent"
-                  onClick={() => {
-                    setOpen(false)
-                    onCreateNew()
-                  }}
-                >
-                  <Plus className="size-4" />
-                  New article
-                </button>
-              </li>
+              {onCreateNew ? (
+                <li>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-primary hover:bg-accent"
+                    onClick={() => {
+                      setOpen(false)
+                      onCreateNew()
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    New article
+                  </button>
+                </li>
+              ) : null}
               {filtered.map((a) => (
                 <li key={a.id}>
                   <button
@@ -105,7 +119,7 @@ export function ArticlePicker({
                       <span className="text-muted-foreground">{a.name}</span>
                     </span>
                     <span className="shrink-0 text-xs text-muted-foreground">
-                      {ARTICLE_UNIT_SYMBOL[a.unit]}
+                      {metaFor ? metaFor(a) : ARTICLE_UNIT_SYMBOL[a.unit]}
                     </span>
                   </button>
                 </li>

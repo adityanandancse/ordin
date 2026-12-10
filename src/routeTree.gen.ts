@@ -27,6 +27,7 @@ import { Route as AppWholesaleCuttingRouteImport } from './routes/_app/wholesale
 import { Route as AppRetailOrdersIndexRouteImport } from './routes/_app/retail/orders/index'
 import { Route as AppRetailOrdersNewRouteImport } from './routes/_app/retail/orders/new'
 import { Route as AppWholesaleOrdersIndexRouteImport } from './routes/_app/wholesale/orders/index'
+import { Route as AppWholesaleOrdersOrderIdRouteImport } from './routes/_app/wholesale/orders/$orderId'
 import { Route as AppWholesaleOrdersNewRouteImport } from './routes/_app/wholesale/orders/new'
 
 const IndexRoute = IndexRouteImport.update({
@@ -118,6 +119,12 @@ const AppWholesaleOrdersIndexRoute = AppWholesaleOrdersIndexRouteImport.update({
   path: '/wholesale/orders/',
   getParentRoute: () => AppRoute,
 } as any)
+const AppWholesaleOrdersOrderIdRoute =
+  AppWholesaleOrdersOrderIdRouteImport.update({
+    id: '/wholesale/orders/$orderId',
+    path: '/wholesale/orders/$orderId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppWholesaleOrdersNewRoute = AppWholesaleOrdersNewRouteImport.update({
   id: '/wholesale/orders/new',
   path: '/wholesale/orders/new',
@@ -140,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/wholesale/cutting': typeof AppWholesaleCuttingRoute
   '/stock/': typeof AppStockIndexRoute
   '/retail/orders/new': typeof AppRetailOrdersNewRoute
+  '/wholesale/orders/$orderId': typeof AppWholesaleOrdersOrderIdRoute
   '/wholesale/orders/new': typeof AppWholesaleOrdersNewRoute
   '/retail/orders/': typeof AppRetailOrdersIndexRoute
   '/wholesale/orders/': typeof AppWholesaleOrdersIndexRoute
@@ -160,6 +168,7 @@ export interface FileRoutesByTo {
   '/wholesale/cutting': typeof AppWholesaleCuttingRoute
   '/stock': typeof AppStockIndexRoute
   '/retail/orders/new': typeof AppRetailOrdersNewRoute
+  '/wholesale/orders/$orderId': typeof AppWholesaleOrdersOrderIdRoute
   '/wholesale/orders/new': typeof AppWholesaleOrdersNewRoute
   '/retail/orders': typeof AppRetailOrdersIndexRoute
   '/wholesale/orders': typeof AppWholesaleOrdersIndexRoute
@@ -182,6 +191,7 @@ export interface FileRoutesById {
   '/_app/wholesale/cutting': typeof AppWholesaleCuttingRoute
   '/_app/stock/': typeof AppStockIndexRoute
   '/_app/retail/orders/new': typeof AppRetailOrdersNewRoute
+  '/_app/wholesale/orders/$orderId': typeof AppWholesaleOrdersOrderIdRoute
   '/_app/wholesale/orders/new': typeof AppWholesaleOrdersNewRoute
   '/_app/retail/orders/': typeof AppRetailOrdersIndexRoute
   '/_app/wholesale/orders/': typeof AppWholesaleOrdersIndexRoute
@@ -204,6 +214,7 @@ export interface FileRouteTypes {
     | '/wholesale/cutting'
     | '/stock/'
     | '/retail/orders/new'
+    | '/wholesale/orders/$orderId'
     | '/wholesale/orders/new'
     | '/retail/orders/'
     | '/wholesale/orders/'
@@ -224,6 +235,7 @@ export interface FileRouteTypes {
     | '/wholesale/cutting'
     | '/stock'
     | '/retail/orders/new'
+    | '/wholesale/orders/$orderId'
     | '/wholesale/orders/new'
     | '/retail/orders'
     | '/wholesale/orders'
@@ -245,6 +257,7 @@ export interface FileRouteTypes {
     | '/_app/wholesale/cutting'
     | '/_app/stock/'
     | '/_app/retail/orders/new'
+    | '/_app/wholesale/orders/$orderId'
     | '/_app/wholesale/orders/new'
     | '/_app/retail/orders/'
     | '/_app/wholesale/orders/'
@@ -384,6 +397,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWholesaleOrdersIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/wholesale/orders/$orderId': {
+      id: '/_app/wholesale/orders/$orderId'
+      path: '/wholesale/orders/$orderId'
+      fullPath: '/wholesale/orders/$orderId'
+      preLoaderRoute: typeof AppWholesaleOrdersOrderIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/wholesale/orders/new': {
       id: '/_app/wholesale/orders/new'
       path: '/wholesale/orders/new'
@@ -408,6 +428,7 @@ interface AppRouteChildren {
   AppWholesaleCuttingRoute: typeof AppWholesaleCuttingRoute
   AppStockIndexRoute: typeof AppStockIndexRoute
   AppRetailOrdersNewRoute: typeof AppRetailOrdersNewRoute
+  AppWholesaleOrdersOrderIdRoute: typeof AppWholesaleOrdersOrderIdRoute
   AppWholesaleOrdersNewRoute: typeof AppWholesaleOrdersNewRoute
   AppRetailOrdersIndexRoute: typeof AppRetailOrdersIndexRoute
   AppWholesaleOrdersIndexRoute: typeof AppWholesaleOrdersIndexRoute
@@ -427,6 +448,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppWholesaleCuttingRoute: AppWholesaleCuttingRoute,
   AppStockIndexRoute: AppStockIndexRoute,
   AppRetailOrdersNewRoute: AppRetailOrdersNewRoute,
+  AppWholesaleOrdersOrderIdRoute: AppWholesaleOrdersOrderIdRoute,
   AppWholesaleOrdersNewRoute: AppWholesaleOrdersNewRoute,
   AppRetailOrdersIndexRoute: AppRetailOrdersIndexRoute,
   AppWholesaleOrdersIndexRoute: AppWholesaleOrdersIndexRoute,

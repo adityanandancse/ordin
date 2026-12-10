@@ -13,7 +13,6 @@ import {
 import type {
   Article,
   ArticleUnit,
-  Contact,
   InwardInput,
   InwardResult,
 } from '@/domain'
@@ -23,13 +22,13 @@ import { resolveStockSettings } from '@/domain'
 import { useSession } from '@/context/session'
 import { ModuleGate } from '@/components/module-gate'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Dialog } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import { Input, Field, baseInput } from '@/components/ui/input'
 import { Select } from '@/components/ui/select'
 import { ArticleDialog } from '@/components/stock/article-dialog'
 import { ArticlePicker } from '@/components/stock/article-picker'
-import { useArticles, useGodowns, useContacts, useRolls } from '@/hooks/use-stock'
+import { ContactPicker } from '@/components/contact-picker'
+import { useArticles, useGodowns, useRolls } from '@/hooks/use-stock'
 import { toRollLabel } from '@/lib/stock'
 import { printRollLabels } from '@/lib/labels'
 import { toast } from '@/hooks/use-toast'
@@ -89,15 +88,10 @@ function InwardScreen() {
 
   const articlesQuery = useArticles()
   const godownsQuery = useGodowns()
-  const contactsQuery = useContacts()
   const rollsQuery = useRolls()
 
   const articles = articlesQuery.data ?? []
   const godowns = godownsQuery.data ?? []
-  const suppliers = useMemo(
-    () => (contactsQuery.data ?? []).filter((c) => c.kind === 'supplier'),
-    [contactsQuery.data],
-  )
 
   // Form state.
   const [requestId, setRequestId] = useState(() => newId())
@@ -108,7 +102,6 @@ function InwardScreen() {
   const [lines, setLines] = useState<LineState[]>(() => [makeLine()])
 
   // Dialog state.
-  const [supplierDialogOpen, setSupplierDialogOpen] = useState(false)
   const [articleDialogOpen, setArticleDialogOpen] = useState(false)
   const [pickerLineKey, setPickerLineKey] = useState<string | null>(null)
 
@@ -264,30 +257,12 @@ function InwardScreen() {
         {/* Header fields */}
         <div className="grid gap-4 rounded-xl border p-4 sm:grid-cols-2">
           <Field label="Supplier" htmlFor="inw-supplier" required>
-            <div className="flex gap-2">
-              <Select
-                id="inw-supplier"
-                value={supplierId}
-                onChange={(e) => setSupplierId(e.target.value)}
-                className="flex-1"
-              >
-                <option value="">Select supplier…</option>
-                {suppliers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                aria-label="New supplier"
-                onClick={() => setSupplierDialogOpen(true)}
-              >
-                <Plus />
-              </Button>
-            </div>
+            <ContactPicker
+              id="inw-supplier"
+              role="supplier"
+              value={supplierId}
+              onChange={(c) => setSupplierId(c.id)}
+            />
           </Field>
 
           <Field label="Supplier challan no" htmlFor="inw-challan">
@@ -467,13 +442,6 @@ function InwardScreen() {
         </div>
       </form>
 
-      {/* Supplier quick-create */}
-      <SupplierDialog
-        open={supplierDialogOpen}
-        onClose={() => setSupplierDialogOpen(false)}
-        onCreated={(c) => setSupplierId(c.id)}
-      />
-
       {/* Article quick-create */}
       <ArticleDialog
         open={articleDialogOpen}
@@ -486,106 +454,6 @@ function InwardScreen() {
         }}
       />
     </div>
-  )
-}
-
-/* ------------------------------------------------------------------ *
- * Supplier quick-create dialog
- * ------------------------------------------------------------------ */
-function SupplierDialog({
-  open,
-  onClose,
-  onCreated,
-}: {
-  open: boolean
-  onClose: () => void
-  onCreated: (contact: Contact) => void
-}) {
-  const { tenantId } = useSession()
-  const queryClient = useQueryClient()
-  const [name, setName] = useState('')
-  const [gstin, setGstin] = useState('')
-  const [phone, setPhone] = useState('')
-
-  const mutation = useMutation({
-    mutationFn: (): Promise<Contact> =>
-      repositories.contacts.create(tenantId as string, {
-        name: name.trim(),
-        kind: 'supplier',
-        gstin: gstin.trim() || undefined,
-        phone: phone.trim() || undefined,
-      }),
-    onSuccess: async (contact) => {
-      await queryClient.invalidateQueries({
-        queryKey: qk.list(tenantId as string, 'contact'),
-      })
-      toast({
-        title: 'Supplier added',
-        description: contact.name,
-        variant: 'success',
-      })
-      onCreated(contact)
-      setName('')
-      setGstin('')
-      setPhone('')
-      onClose()
-    },
-    onError: () => {
-      toast({ title: 'Could not add supplier', variant: 'destructive' })
-    },
-  })
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    if (!name.trim()) return
-    mutation.mutate()
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      title="New supplier"
-      footer={
-        <>
-          <Button variant="outline" onClick={onClose} disabled={mutation.isPending}>
-            Cancel
-          </Button>
-          <Button onClick={submit} disabled={mutation.isPending || !name.trim()}>
-            {mutation.isPending ? 'Adding…' : 'Add supplier'}
-          </Button>
-        </>
-      }
-    >
-      <form onSubmit={submit} className="space-y-4">
-        <Field label="Name" htmlFor="sup-name" required>
-          <Input
-            id="sup-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Vraj Spinning Mills"
-            autoFocus
-          />
-        </Field>
-        <Field label="GSTIN" htmlFor="sup-gstin">
-          <Input
-            id="sup-gstin"
-            value={gstin}
-            onChange={(e) => setGstin(e.target.value)}
-            placeholder="e.g. 24AABCG1234K1Z5"
-          />
-        </Field>
-        <Field label="Phone" htmlFor="sup-phone">
-          <Input
-            id="sup-phone"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            inputMode="tel"
-            placeholder="e.g. +91 98250 11223"
-          />
-        </Field>
-      </form>
-    </Dialog>
   )
 }
 

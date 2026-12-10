@@ -8,12 +8,15 @@ import { useSession } from '@/context/session'
  * items are dropped, so e.g. a retail-only tenant shows no Stock/Wholesale.
  */
 export function AppSidebar({ onNavigate }: { onNavigate?: () => void }) {
-  const { hasModule } = useSession()
+  const { hasModule, role } = useSession()
 
   const sections = NAV.filter((section) => hasModule(section.module))
     .map((section) => ({
       ...section,
-      items: section.items.filter((item) => hasModule(item.module)),
+      items: section.items.filter(
+        (item) =>
+          hasModule(item.module) && (!item.roles || item.roles.includes(role)),
+      ),
     }))
     .filter((section) => section.items.length > 0)
 

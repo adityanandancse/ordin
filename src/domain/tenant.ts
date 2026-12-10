@@ -15,9 +15,19 @@ export interface StockSettings {
   labelHeightMm?: number
 }
 
+/** Default line-discount ceiling before an order line needs owner approval. */
+export const DEFAULT_MAX_DISCOUNT_PERCENT = 10
+
+/** Wholesale-module tenant preferences. */
+export interface WholesaleSettings {
+  /** Line discount % beyond which a line needs owner approval. */
+  maxDiscountPercent?: number
+}
+
 /** Per-tenant settings bag. Optional; sensible defaults applied by helpers. */
 export interface TenantSettings {
   stock?: StockSettings
+  wholesale?: WholesaleSettings
 }
 
 /** A business account. All other data is scoped to a tenant. */
@@ -42,6 +52,16 @@ export function resolveStockSettings(
       deriveShortName(tenant?.name ?? ''),
     labelWidthMm: s?.labelWidthMm ?? DEFAULT_LABEL_WIDTH_MM,
     labelHeightMm: s?.labelHeightMm ?? DEFAULT_LABEL_HEIGHT_MM,
+  }
+}
+
+/** Resolved wholesale settings for a tenant, with defaults filled in. */
+export function resolveWholesaleSettings(
+  tenant: Pick<Tenant, 'settings'> | null | undefined,
+): Required<WholesaleSettings> {
+  const w = tenant?.settings?.wholesale
+  return {
+    maxDiscountPercent: w?.maxDiscountPercent ?? DEFAULT_MAX_DISCOUNT_PERCENT,
   }
 }
 
